@@ -758,20 +758,38 @@ function pindah(tab) {
   window.scrollTo(0, 0);
 }
 
+// v20.3.6: data terakhir disimpan di perangkat ini → halaman langsung tampil, lalu diperbarui dari server di belakang layar
+var SIMPAN = 'amsApp_' + String(TOKEN).slice(0, 12);
+var TOLAK = /tidak valid|kedaluwarsa|lewat perintah/i;
+function pasang(data, catatan) {
+  D = data;
+  $('chipUser').textContent = D.user.nama + ' · ' + D.user.peran + (catatan ? ' · ' + catatan : '');
+  $('chipUser').classList.remove('hide');
+  $('nav').classList.remove('hide');
+  $('navLaba').classList.toggle('hide', !D.admin);
+  if (TAB === 'laba' && !D.admin) TAB = 'ringkasan';
+}
+function sibuk() { return TAB === 'catat' || $('modalBg').classList.contains('on'); }
 function muat() {
-  $('app').innerHTML = '<div class="loading">Memuat data…</div>';
-  // pertama kali: pakai data yang sudah ikut terkirim bersama halaman (instan); tombol ⟳ mengambil ulang dari server
+  var simpanan = null;
+  try { simpanan = TOKEN ? JSON.parse(localStorage.getItem(SIMPAN) || 'null') : null; } catch (e) { simpanan = null; }
   var awal = AWAL; AWAL = null;
+  if (!D && simpanan && !awal) { pasang(simpanan, 'memperbarui…'); render(); }
+  else if (!D) $('app').innerHTML = '<div class="loading">Memuat data…</div>';
+  else pasang(D, 'memperbarui…');
   var ambil = awal ? (awal.error ? Promise.reject(new Error(awal.error)) : Promise.resolve(awal)) : api('apiMuat');
   ambil.then(function (data) {
-    D = data;
-    $('chipUser').textContent = D.user.nama + ' · ' + D.user.peran;
-    $('chipUser').classList.remove('hide');
-    $('nav').classList.remove('hide');
-    $('navLaba').classList.toggle('hide', !D.admin);
-    if (TAB === 'laba' && !D.admin) TAB = 'ringkasan';
-    render();
+    var sudahTampil = !!D;
+    pasang(data, '');
+    try { localStorage.setItem(SIMPAN, JSON.stringify(data)); } catch (e) { /* penyimpanan penuh → abaikan */ }
+    if (!sudahTampil || !sibuk()) render();
   }).catch(function (e) {
+    var ditolak = TOLAK.test(e.message);
+    if (ditolak) { try { localStorage.removeItem(SIMPAN); } catch (x) { /* abaikan */ } }
+    if (D && !ditolak) { pasang(D, 'belum terbaru'); return toast('Gagal memperbarui: ' + e.message); }
+    D = null;
+    $('nav').classList.add('hide');
+    $('chipUser').classList.add('hide');
     $('app').innerHTML = '<div class="gate"><div class="big">🔒</div><h2>Tidak bisa membuka</h2><p>' + esc(e.message) +
       '</p><p class="note">Buka bot AmSolar di Telegram, ketik <b>/app</b>, lalu tekan tombol <b>Buka Aplikasi</b>.</p></div>';
   });
